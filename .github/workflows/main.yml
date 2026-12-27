@@ -15,6 +15,10 @@ jobs:
     name: Build Nemo APK
     runs-on: ubuntu-24.04
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,20 +29,25 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      # Do not use android-actions/setup-android here.
+      - name: Locate Android SDK
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager 2>/dev/null | head -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            find "$ANDROID_HOME" -name sdkmanager
+            echo "sdkmanager not found"
             exit 1
           fi
 
-          echo "Using SDK Manager: $SDKMANAGER"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
 
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
@@ -58,7 +67,13 @@ jobs:
           test -f app/build.gradle.kts || test -f app/build.gradle
 
       - name: Build Nemo APK
-        run: gradle --no-daemon clean assembleDebug --stacktrace
+        run: |
+          gradle --no-daemon clean assembleDebug --stacktrace
+
+      - name: Verify APK
+        run: |
+          find app/build/outputs/apk -name "*.apk" -type f
+          test -n "$(find app/build/outputs/apk -name '*.apk' -type f -print -quit)"
 
       - name: Upload Nemo APK
         uses: actions/upload-artifact@v4
